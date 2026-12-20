@@ -1,0 +1,6 @@
+.build/
+build/
+selftest-output/
+*.jsonl
+.DS_Store
+.swiftpm/

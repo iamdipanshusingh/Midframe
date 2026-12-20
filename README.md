@@ -1,2 +1,137 @@
 # Midframe
-Low-latency frame generation for console gameplay on Mac: 30 fps capture-card games to 60 fps at up to 1440p, using Apple's VideoToolbox frame interpolation and MetalFX.
+
+Low-latency frame generation for console gameplay on a Mac. Midframe shows your capture card full screen and turns
+30 fps games into smooth **60 fps** with Apple's own real-time frame interpolation (VideoToolbox). Real frames are
+shown at the card's full resolution, so a 1440p card gives **native 1440p**. Generated frames are made at 1080p and
+upscaled with MetalFX.
+
+> Status: early. Tested on an M4 Mac with the built-in test pattern; not yet with a real capture card.
+
+## What it does
+
+- **Frame generation, only when it helps.** Midframe watches the 60 Hz signal from the card and learns the game's
+  rhythm: a 30 fps game shows each frame twice. For those games it creates the missing in-between frame with
+  `VTLowLatencyFrameInterpolation`. When the game already runs near 60 fps it stands by and adds no delay.
+- **As little delay as possible.** Each real frame is held back only as long as needed to place the generated frame
+  evenly before it. That is half a game frame, plus how long generation is currently taking, plus the display's own
+  lead time. The delay adapts all the time instead of being fixed.
+- **Even pacing.** Frames are drawn from a display link on a dedicated high-priority thread. Each one is handed to
+  Metal with the exact refresh it belongs on. On a 180 Hz screen, 99% of frames land exactly 16.7 ms apart.
+- **Sharp picture.** Real frames keep the capture resolution. Generated frames (at most 1920×1080, Apple's limit) and
+  smaller sources are upscaled to your screen with MetalFX's spatial upscaler.
+- **Two quality levels.** *Sharp* generates at 1080p. *Fast* generates at 720p for about 10 ms less delay.
+- **Sound** from the card plays straight away.
+- **Live stats** (⌘I): input/game/output fps, generation time, added delay, arrival-to-screen latency, pacing jitter,
+  and the upscaler in use.
+- **Game Mode.** The app is marked as a game, so macOS gives it top priority when it is full screen.
+
+## Measured
+
+On a Mac mini M4 running macOS 27.2.1, with a BenQ EX271Q at 180 Hz. The source is the built-in test pattern: 1080p, a
+30 fps game in a 60 Hz signal. The app is in a window, and latency runs from the frame reaching the Mac to it being
+on screen. The capture card's own delay comes on top.
+
+| Mode                              | Generation (p50 / p95) | Arrival → on screen | Evenly paced |
+|-----------------------------------|------------------------|---------------------|--------------|
+| Frame generation off (passthrough)| –                      | 15 ms               | 100%         |
+| Fast (generated at 720p)          | 4.5 / 5 ms             | 42 ms               | 99%          |
+| Sharp (generated at 1080p)        | 13 / 15 ms             | 53 ms               | 99%          |
+
+For comparison, Smooth60's README says its frame generation adds "typically ~80–120 ms".
+
+Apple's limits as measured on this M4:
+- Low-latency interpolation accepts at most 1920×1080 (2,073,600 pixels) and refuses 2560×1440.
+- MetalFX upscales 1080p to 1440p in under 1 ms.
+
+That is why generated frames are made at 1080p and upscaled, while real frames stay native.
+
+## Capture cards
+
+- **To start: a USB 3.0 card with the MS2130 chip**, about ₹1,000 (e.g. Kreo Lynx). These capture 1080p60. On a 1440p
+  monitor, 1080p upscaled with MetalFX looks like a sharp 1080p picture, which is fine for most games.
+- **For native 1440p: a card that captures 1440p60 over USB without a driver** (UVC), e.g. Elgato 4K S. Real frames
+  are then shown at full 1440p.
+- **Avoid USB 2.0 sticks (MS2109 chip).** They send compressed MJPEG video, which is blurrier and slower.
+
+PS5 settings:
+- Video output: 1080p, or 1440p with a 1440p card.
+- HDR: off.
+- If the picture is black: Settings → System → HDMI → Enable HDCP, off.
+
+## Build and run
+
+Needs macOS 26 or later, an Apple silicon Mac and Xcode 26 (Swift 6).
+
+```bash
+scripts/build-app.sh --install
+```
+
+This builds `build/Midframe.app` and copies it to `/Applications` (or `~/Applications`). Open it, pick your card in
+the top bar and press Start. The first start asks for camera and microphone access; that is how macOS treats capture
+cards.
+
+| Shortcut | Action                      |
+|----------|-----------------------------|
+| ⌘↩       | Start / stop                |
+| ⌘G       | Frame generation on / off   |
+| ⌘1 / ⌘2  | Sharp / Fast                |
+| ⌘U       | MetalFX upscaling on / off  |
+| ⌘I       | Stats                       |
+| ⌃⌘F      | Full screen (or double-click) |
+
+There is also a built-in **Test pattern** source for trying it without a card.
+
+### Self-test
+
+This runs the test pattern through the real pipeline with a simulated display, then prints a JSON report. The exit
+code is 0 when cadence, frame rate, pacing and latency all pass.
+
+```bash
+swift run -c release Midframe --self-test --quality sharp --noise 2 --out selftest-output
+```
+
+`--out` also saves a real, generated and real frame as 1440p PNGs. Other options: `--quality fast`, `--game-fps 60`
+(frame generation must stand by), `--noise N` (simulated card noise) and `--seconds N`.
+
+### Launch options
+
+`--autostart`, `--source test-pattern|<device name>`, `--quality sharp|fast`, `--fullscreen`,
+`--stats-log <file.jsonl>`, `--quit-after <seconds>`, `--game-fps`, `--noise`, `--float`.
+
+`--float` opens a small window that stays above everything, which is handy for measuring.
+
+### Tests
+
+```bash
+swift test
+```
+
+These cover cadence detection (clean, noisy and very noisy cards, 30/40/60 fps games, static screens), the delay
+budget, the frame-generation policy, sizing and capture-format choice.
+
+## How it is built
+
+| Part | Role |
+|------|------|
+| `Sources/MidframeCore` | Pure logic with unit tests: cadence detection, rate estimation, policy, delay budget, sizing, format ranking |
+| `CaptureSource` | AVFoundation capture. Picks the best format (≥59 fps, uncompressed, up to screen height); audio preview output |
+| `Pipeline` | Classifies each frame as new or repeated, plans when real and generated frames are shown, drives generation |
+| `FrameGenerator` | `VTFrameProcessor` session and buffer pools; scales to the processing size |
+| `FrameQueue` / `VideoView` | Hand-off to the display thread; display link and timed Metal presents |
+| `Renderer` | YCbCr→RGB (BT.709/601, video/full range), MetalFX upscale, aspect fit |
+| `SelfTest` / `TestPatternSource` | Synthetic 30-in-60 source and the automated end-to-end check |
+
+## Known limitations
+
+- Generated frames are at most 1080p, so every other frame is upscaled.
+- Sound is not delayed to match. In Sharp mode it plays about 35–40 ms ahead of the picture.
+- With frame generation on in a window, frames reach the screen one refresh after the one requested. This is steady,
+  so pacing stays even, but it adds latency. Full screen has not been measured yet.
+- No HDR (8-bit video only).
+- As with any interpolation, generated frames can show artefacts around fast edges and HUD elements.
+
+## Credits
+
+Inspired by [Smooth60](https://github.com/tanmayghorai/Smooth60) by Tanmay Subrata Ghorai, itself inspired by
+[Veyra](https://github.com/Likely7/Veyra-NRVideo). Midframe is written from scratch with its own design and shares no
+code with either.

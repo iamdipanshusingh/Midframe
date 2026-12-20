@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.iamdipanshusingh.midframe</string>
+    <key>CFBundleName</key>
+    <string>Midframe</string>
+    <key>CFBundleDisplayName</key>
+    <string>Midframe</string>
+    <key>CFBundleExecutable</key>
+    <string>Midframe</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>26.0</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <!-- A game category lets macOS switch on Game Mode in full screen: top CPU/GPU priority, lower input latency. -->
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.games</string>
+    <key>GCSupportsGameMode</key>
+    <true/>
+    <key>NSCameraUsageDescription</key>
+    <string>Midframe shows the picture from your capture card.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Midframe plays the sound from your capture card.</string>
+</dict>
+</plist>
