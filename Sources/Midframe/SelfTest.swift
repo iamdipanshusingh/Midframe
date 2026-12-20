@@ -13,6 +13,7 @@ import UniformTypeIdentifiers
 ///
 /// Options: --seconds N (default 6) · --noise N (default 2) · --quality sharp|fast · --game-fps N (default 30)
 ///          --display-hz N (default 180) · --out DIR (default ./selftest-output)
+///          --record N: also save N seconds of what reached the screen as DIR/preview.html (a player) + DIR/frames/
 enum SelfTest {
     struct Report: Codable {
         var quality: String
@@ -57,6 +58,11 @@ enum SelfTest {
         let outDir = URL(fileURLWithPath: option("--out") ?? "selftest-output", isDirectory: true)
         let warmup = 2.0
         let start = CACurrentMediaTime()
+        let recordSeconds = option("--record").flatMap(Double.init) ?? 0
+        let recordStart = start + warmup + 1
+        let recorder = recordSeconds > 0 ? try? Renderer() : nil
+        let encodeQueue = DispatchQueue(label: "midframe.selftest.record", qos: .utility)
+        var recorded: [Recorded] = []
 
         let stats = PipelineStats()
         let frameQueue = FrameQueue()
@@ -75,6 +81,15 @@ enum SelfTest {
         display.setEventHandler {
             let now = CACurrentMediaTime()
             if let frame = frameQueue.takeDue(displayTime: now, refresh: 1 / displayHz, now: now) {
+                if let recorder, now >= recordStart, now < recordStart + recordSeconds,
+                   let image = recorder.image(of: frame.buffer, size: PixelSize(width: 800, height: 450)) {
+                    encodeQueue.async {
+                        guard let jpeg = jpegData(image) else { return }
+                        lock.lock()
+                        recorded.append(Recorded(time: now - recordStart, generated: frame.kind == .generated, jpeg: jpeg))
+                        lock.unlock()
+                    }
+                }
                 lock.lock()
                 shown.append(Shown(time: now, arrival: frame.arrival, kind: frame.kind))
                 lastThree = Array((lastThree + [frame]).suffix(3))
@@ -98,6 +113,8 @@ enum SelfTest {
         Thread.sleep(forTimeInterval: max(1, seconds - warmup))
         source.stop()
         display.cancel()
+        displayQueue.sync {}
+        encodeQueue.sync {}
         let snapshot = stats.snapshot(queueCounters: frameQueue.takeCounters())
 
         lock.lock()
@@ -156,10 +173,123 @@ enum SelfTest {
         report.failures = failures
         report.passed = failures.isEmpty
 
+        if recordSeconds > 0 {
+            lock.lock()
+            let frames = recorded.sorted { $0.time < $1.time }
+            lock.unlock()
+            let url = outDir.appendingPathComponent("preview.html")
+            let frameDir = outDir.appendingPathComponent("frames", isDirectory: true)
+            try? FileManager.default.removeItem(at: frameDir)
+            try? FileManager.default.createDirectory(at: frameDir, withIntermediateDirectories: true)
+            for (index, frame) in frames.enumerated() {
+                try? frame.jpeg.write(to: frameDir.appendingPathComponent(String(format: "%03d.jpg", index)))
+            }
+            if (try? previewHTML(frames: frames, report: report).write(to: url, atomically: true, encoding: .utf8)) != nil {
+                report.images.append(url.path)
+            }
+        }
+
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? encoder.encode(report) { print(String(decoding: data, as: UTF8.self)) }
         return report.passed ? 0 : 1
+    }
+
+    private struct Recorded {
+        let time: Double
+        let generated: Bool
+        let jpeg: Data
+    }
+
+    private static func jpegData(_ image: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+
+    /// A page that plays the recorded frames (saved next to it in frames/) at their real timing, with frame generation
+    /// switchable off (real frames only, i.e. what the game sends) for comparison.
+    private static func previewHTML(frames: [Recorded], report: Report) -> String {
+        let list = frames.enumerated().map { index, frame in
+            "{t:\(String(format: "%.4f", frame.time)),g:\(frame.generated),s:\"frames/\(String(format: "%03d", index)).jpg\"}"
+        }.joined(separator: ",\n")
+        let summary = String(format: "%.0f fps out · %.0f generated/s · generation %.1f / %.1f ms (p50 / p95) · "
+                             + "real frames on screen %.0f ms after arrival · %.0f%% evenly paced",
+                             report.outputFPS, report.generatedPerSecond, report.generationMsP50,
+                             report.generationMsP95, report.realFrameLatencyMsMean, report.evenlyPacedShare * 100)
+        return #"""
+        <!DOCTYPE html>
+        <html lang="en"><head><meta charset="utf-8"><title>Midframe preview</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+          :root { color-scheme: dark; font-family: -apple-system, system-ui, sans-serif; }
+          body { margin: 0; padding: 20px; background: #111; color: #ddd; }
+          h1 { font-size: 18px; margin: 0 0 4px; color: #fff; }
+          p { margin: 0 0 12px; font-size: 13px; line-height: 1.45; color: #aaa; max-width: 800px; }
+          .stage { position: relative; max-width: 800px; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; }
+          canvas { width: 100%; height: 100%; display: block; }
+          #badge { position: absolute; top: 10px; right: 10px; padding: 3px 8px; border-radius: 6px; font-size: 12px;
+                   font-weight: 600; background: #e5484d; color: #fff; visibility: hidden; }
+          .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+          button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid #444;
+                   background: #222; color: #eee; cursor: pointer; }
+          button[aria-pressed="true"] { background: #2b5cd8; border-color: #2b5cd8; color: #fff; }
+          button:focus-visible, input:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+          label { font-size: 13px; display: flex; gap: 6px; align-items: center; }
+          #stats { font-variant-numeric: tabular-nums; }
+        </style></head>
+        <body>
+          <h1>Midframe — headless run on this Mac</h1>
+          <p>The built-in test pattern (a 30 fps game in a 60 Hz signal) went through the real pipeline: cadence
+             detection, Apple's VideoToolbox frame generation and the Metal renderer. These are the frames that reached
+             the screen, played back at their real timing.</p>
+          <div class="stage"><canvas id="screen" width="800" height="450" aria-label="Recorded Midframe output"></canvas>
+            <span id="badge">Generated</span></div>
+          <div class="controls">
+            <button id="gen" aria-pressed="true">Frame generation on · 60 fps</button>
+            <button id="slow" aria-pressed="false">Slow motion ¼×</button>
+            <label><input type="checkbox" id="mark"> Mark generated frames</label>
+          </div>
+          <p id="stats">\#(summary)</p>
+          <p>Turn frame generation off to see the same recording as the game sends it (30 fps). In slow motion the
+             ball, the spinning bar and the ticker each move in two steps per game frame when generation is on.</p>
+        <script>
+        const frames = [\#(list)];
+        const images = frames.map(f => { const i = new Image(); i.src = f.s; return i; });
+        const duration = frames.length ? frames[frames.length - 1].t + 1 / 60 : 1;
+        const canvas = document.getElementById('screen'), ctx = canvas.getContext('2d');
+        const badge = document.getElementById('badge'), genButton = document.getElementById('gen');
+        const slowButton = document.getElementById('slow'), mark = document.getElementById('mark');
+        let generation = true, speed = 1, clock = 0, last = null, shown = -1;
+        genButton.onclick = () => {
+          generation = !generation;
+          genButton.setAttribute('aria-pressed', generation);
+          genButton.textContent = generation ? 'Frame generation on · 60 fps' : 'Frame generation off · 30 fps';
+        };
+        slowButton.onclick = () => {
+          speed = speed === 1 ? 0.25 : 1;
+          slowButton.setAttribute('aria-pressed', speed !== 1);
+        };
+        function tick(now) {
+          if (last !== null) clock = (clock + (now - last) / 1000 * speed) % duration;
+          last = now;
+          let index = -1;
+          for (let i = 0; i < frames.length && frames[i].t <= clock; i++) if (generation || !frames[i].g) index = i;
+          if (index < 0) index = frames.findIndex(f => !f.g);
+          if (index !== shown && images[index] && images[index].complete && images[index].naturalWidth > 0) {
+            ctx.drawImage(images[index], 0, 0, canvas.width, canvas.height);
+            shown = index;
+          }
+          badge.style.visibility = mark.checked && frames[shown] && frames[shown].g ? 'visible' : 'hidden';
+          requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+        </script>
+        </body></html>
+        """#
     }
 
     private static func writePNG(_ image: CGImage, to url: URL) -> Bool {

@@ -189,6 +189,7 @@ final class Pipeline: @unchecked Sendable { // state is confined to `queue`
                         switch result {
                         case .success(let generated):
                             let elapsed = CACurrentMediaTime() - started
+                            FrameTrace.shared?.log("gen", started, started + elapsed, plan.generatedTarget)
                             self.stats.recordGeneration(seconds: elapsed)
                             if self.generator.sessionEpoch != self.measuredEpoch {
                                 self.measuredEpoch = self.generator.sessionEpoch

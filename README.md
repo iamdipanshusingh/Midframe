@@ -16,7 +16,7 @@ upscaled with MetalFX.
   evenly before it. That is half a game frame, plus how long generation is currently taking, plus the display's own
   lead time. The delay adapts all the time instead of being fixed.
 - **Even pacing.** Frames are drawn from a display link on a dedicated high-priority thread. Each one is handed to
-  Metal with the exact refresh it belongs on. On a 180 Hz screen, 99% of frames land exactly 16.7 ms apart.
+  Metal with the exact refresh it belongs on, about 10 ms ahead of time.
 - **Sharp picture.** Real frames keep the capture resolution. Generated frames (at most 1920×1080, Apple's limit) and
   smaller sources are upscaled to your screen with MetalFX's spatial upscaler.
 - **Two quality levels.** *Sharp* generates at 1080p. *Fast* generates at 720p for about 10 ms less delay.
@@ -35,7 +35,10 @@ on screen. The capture card's own delay comes on top.
 |-----------------------------------|------------------------|---------------------|--------------|
 | Frame generation off (passthrough)| –                      | 15 ms               | 100%         |
 | Fast (generated at 720p)          | 4.5 / 5 ms             | 42 ms               | 99%          |
-| Sharp (generated at 1080p)        | 13 / 15 ms             | 53 ms               | 99%          |
+| Sharp (generated at 1080p)        | 13 / 15 ms             | 53 ms               | 84–99%       |
+
+"Evenly paced" means shown exactly 16.7 ms after the previous frame. The 99% figures are from a small 640×360
+window. In a full-size window, 84–95% of Sharp frames were evenly paced (see Known limitations).
 
 For comparison, Smooth60's README says its frame generation adds "typically ~80–120 ms".
 
@@ -90,15 +93,19 @@ code is 0 when cadence, frame rate, pacing and latency all pass.
 swift run -c release Midframe --self-test --quality sharp --noise 2 --out selftest-output
 ```
 
-`--out` also saves a real, generated and real frame as 1440p PNGs. Other options: `--quality fast`, `--game-fps 60`
+`--out` also saves a real, generated and real frame as 1440p PNGs. `--record N` also saves N seconds of what reached
+the screen as `preview.html` with its frames, a player with frame generation switchable on and off and a slow-motion
+mode. Serve the folder (for example with `python3 -m http.server`) to view it. Other options: `--quality fast`, `--game-fps 60`
 (frame generation must stand by), `--noise N` (simulated card noise) and `--seconds N`.
 
 ### Launch options
 
 `--autostart`, `--source test-pattern|<device name>`, `--quality sharp|fast`, `--fullscreen`,
-`--stats-log <file.jsonl>`, `--quit-after <seconds>`, `--game-fps`, `--noise`, `--float`.
+`--stats-log <file.jsonl>`, `--quit-after <seconds>`, `--game-fps`, `--noise`, `--float`, `--window-size WxH`,
+`--frame-trace <file.csv>`.
 
-`--float` opens a small window that stays above everything, which is handy for measuring.
+`--float` opens a small window that stays above everything, which is handy for measuring. `--frame-trace` logs, for
+every frame, when it was drawn, when the GPU finished it and when it reached the screen, plus when each generation ran.
 
 ### Tests
 
@@ -125,8 +132,11 @@ budget, the frame-generation policy, sizing and capture-format choice.
 
 - Generated frames are at most 1080p, so every other frame is upscaled.
 - Sound is not delayed to match. In Sharp mode it plays about 35–40 ms ahead of the picture.
-- With frame generation on in a window, frames reach the screen one refresh after the one requested. This is steady,
-  so pacing stays even, but it adds latency. Full screen has not been measured yet.
+- In a window, the macOS compositor sometimes shows a frame one refresh (5.6 ms at 180 Hz) after the one requested.
+  Midframe's own work is not the cause: the frame trace shows every frame finished about 10 ms before its refresh. The
+  late frames come in short bursts and are more frequent while generation is running and in bigger windows (5–16% of
+  frames). If all frames are late together, pacing stays even and only latency grows; if just some are, it shows as
+  11/22 ms steps. Full screen, where macOS can skip the compositor, has not been measured yet.
 - No HDR (8-bit video only).
 - As with any interpolation, generated frames can show artefacts around fast edges and HUD elements.
 

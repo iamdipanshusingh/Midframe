@@ -38,8 +38,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.backgroundColor = .black
         window.collectionBehavior = [.fullScreenPrimary]
         window.acceptsMouseMovedEvents = true
+        if let size = controller.options.windowSize { window.setContentSize(size) }
         window.center()
-        if !controller.options.floating { window.setFrameAutosaveName("MidframeMain") }
+        if !controller.options.floating && controller.options.windowSize == nil {
+            window.setFrameAutosaveName("MidframeMain")
+        }
 
         let container = ContainerView()
         container.onMouseActivity = { [weak controller] in controller?.userActivity() }
@@ -73,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.setActivationPolicy(.accessory)
             window.level = .floating
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            let size = NSSize(width: 640, height: 360), area = screen.visibleFrame
+            let size = controller.options.windowSize ?? NSSize(width: 640, height: 360), area = screen.visibleFrame
             window.setFrame(NSRect(x: area.maxX - size.width - 24, y: area.minY + 24, width: size.width, height: size.height),
                             display: false)
         }

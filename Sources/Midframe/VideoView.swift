@@ -112,6 +112,9 @@ final class DisplayDriver: NSObject {
         guard let frame = frameQueue.takeDue(displayTime: showTime, refresh: refreshInterval, now: now),
               let layer, let drawable = layer.nextDrawable(),
               let commandBuffer = renderer.commandQueue.makeCommandBuffer() else { return }
+        let trace = FrameTrace.shared
+        trace?.log("draw", showTime, now, CACurrentMediaTime(), link.timestamp, frame.target, frame.arrival,
+                   frame.kind == .generated ? 1 : frame.kind == .real ? 0 : 2)
         var keepAlive: [AnyObject] = []
         let info = renderer.encode(frame: frame.buffer, into: drawable.texture, commandBuffer: commandBuffer,
                                    keepAlive: &keepAlive)
@@ -120,10 +123,15 @@ final class DisplayDriver: NSObject {
         drawable.addPresentedHandler { presented in
             stats.recordPresent(presentedTime: presented.presentedTime, intendedTime: intended,
                                 arrival: frame.arrival, kind: frame.kind)
+            trace?.log("present", intended, presented.presentedTime)
         }
         commandBuffer.present(drawable, atTime: showTime)
-        commandBuffer.addCompletedHandler { _ in withExtendedLifetime(keepAlive) {} }
+        commandBuffer.addCompletedHandler { buffer in
+            withExtendedLifetime(keepAlive) {}
+            trace?.log("gpu", intended, buffer.gpuStartTime, buffer.gpuEndTime, CACurrentMediaTime())
+        }
         commandBuffer.commit()
+        trace?.log("commit", showTime, CACurrentMediaTime())
         stats.recordDrawn(refreshInterval: refreshInterval)
         if let info {
             infoLock.lock()

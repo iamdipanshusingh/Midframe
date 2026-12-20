@@ -43,6 +43,7 @@ struct LaunchOptions {
     var noise = 0
     var gameFPS = 30
     var floating = false
+    var windowSize: CGSize?
 
     init(arguments: [String]) {
         var i = 1
@@ -62,6 +63,9 @@ struct LaunchOptions {
             case "--noise": noise = value().flatMap(Int.init) ?? 0
             case "--game-fps": gameFPS = value().flatMap(Int.init) ?? 30
             case "--float": floating = true
+            case "--window-size":
+                let parts = (value() ?? "").split(separator: "x").compactMap { Double($0) }
+                if parts.count == 2 { windowSize = CGSize(width: parts[0], height: parts[1]) }
             default: break
             }
             i += 1
