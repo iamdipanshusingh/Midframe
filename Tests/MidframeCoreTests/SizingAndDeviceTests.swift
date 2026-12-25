@@ -56,3 +56,12 @@ let appleLimit = (dimension: 1920, pixels: 1920 * 1080)
     #expect(DeviceMatcher.bestAudioMatch(videoName: "USB3 Video", audioNames: audio) == 2)
     #expect(DeviceMatcher.bestAudioMatch(videoName: "USB Video", audioNames: audio) == nil)
 }
+
+@Test func compressedModeListedAs420vLosesToUncompressed() {
+    // The Kreo Lynx's two modes: macOS shows both as uncompressed, but the second is decoded MJPEG ("dmb1").
+    let formats = [
+        CaptureFormatInfo(width: 1920, height: 1080, maxFPS: 60, fourCC: "yuvs"),
+        CaptureFormatInfo(width: 1920, height: 1080, maxFPS: 60, fourCC: "dmb1"),
+    ]
+    #expect(FormatRanking.bestIndex(of: formats, maxHeight: 1440) == 0)
+}

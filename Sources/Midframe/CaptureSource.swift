@@ -94,8 +94,13 @@ final class CaptureSource: NSObject, FrameSource, AVCaptureVideoDataOutputSample
         let infos: [CaptureFormatInfo] = formats.map { format in
             let dims = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
             let fps = format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
+            // macOS lists a card's MJPEG modes as plain "420v"; this extension says what the card really sends.
+            let compressed = CMFormatDescriptionGetExtension(
+                format.formatDescription,
+                extensionKey: "com.apple.cmio.format_extension.decompressed_from_format_type" as CFString) as? NSNumber
             return CaptureFormatInfo(width: Int(dims.width), height: Int(dims.height), maxFPS: fps,
-                                     fourCC: fourCC(CMFormatDescriptionGetMediaSubType(format.formatDescription)))
+                                     fourCC: fourCC(compressed?.uint32Value
+                                                    ?? CMFormatDescriptionGetMediaSubType(format.formatDescription)))
         }
         guard let index = FormatRanking.bestIndex(of: infos, maxHeight: maxHeight) else { return nil }
         let format = formats[index]

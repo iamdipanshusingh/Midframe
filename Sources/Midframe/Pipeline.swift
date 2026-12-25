@@ -73,9 +73,10 @@ final class Pipeline: @unchecked Sendable { // state is confined to `queue`
     private var lastNewArrival: Double?
     private var gameRate = RateEstimator()
     private var policy = FrameGenPolicy()
-    private var budget = LatencyBudget(lowerStep: 0.001)
-    /// Recent generation times, for the delay budget: about the last 1.5 s.
-    private var generationTimes = RollingWindow(capacity: 45)
+    /// Falls by at most ~3 ms a second: every change of the delay moves frames against the screen's refreshes.
+    private var budget = LatencyBudget(lowerStep: 0.0001)
+    /// Recent generation times, for the delay budget: about the last 10 s.
+    private var generationTimes = RollingWindow(capacity: 300)
     /// The first generations of a new session are slow while the GPU warms up; they don't count.
     private var measuredEpoch = -1
     private var warmupLeft = 0
@@ -145,7 +146,8 @@ final class Pipeline: @unchecked Sendable { // state is confined to `queue`
         let signature = LumaSampler.signature(of: buffer)
         let isNew: Bool
         if let signature, let last = lastSignature {
-            isNew = cadence.classify(score: LumaSignature.difference(signature, last)).isNewFrame
+            let changed = cadence.classify(score: LumaSignature.difference(signature, last)).isNewFrame
+            isNew = changed || policy.isFrameDue(sinceLastNew: arrival - (lastNewArrival ?? arrival))
         } else {
             isNew = true
         }
@@ -171,12 +173,12 @@ final class Pipeline: @unchecked Sendable { // state is confined to `queue`
         let prepared = canGenerate ? generator.prepare(buffer) : nil
 
         if active, let prepared {
-            let interval = gameRate.interval ?? 1.0 / 30
             let expected = quality == .fast ? 0.006 : 0.013
             // The generated frame must be ready, and queued, before the display picks it up.
-            let ready = (generationTimes.percentile(0.95) ?? expected) + frameQueue.displayLead
-            budget.update(uniqueInterval: interval, processingP95: ready)
-            let plan = budget.plan(arrival: arrival, previousArrival: previousArrival ?? arrival - interval)
+            let ready = (generationTimes.percentile(0.99) ?? expected) + frameQueue.displayLead
+            budget.update(uniqueInterval: LatencyBudget.gameInterval, processing: ready)
+            let plan = budget.plan(arrival: arrival,
+                                   previousArrival: previousArrival ?? arrival - LatencyBudget.gameInterval)
             frameQueue.push(ScheduledFrame(buffer: buffer, target: plan.realTarget, arrival: arrival, kind: .real))
 
             if let previous, !generationInFlight {

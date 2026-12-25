@@ -8,7 +8,7 @@ shown at the card's full resolution, so a 1440p card gives **native 1440p**. Gen
 upscaled with MetalFX.
 
 > Status: early. Tested on an M4 Mac with the built-in test pattern, and with a PS5 through a Kreo Lynx (MS2130)
-> card: 1080p60 uncompressed capture, and a steady 30 → 60 fps in a 30 fps game.
+> card at 1080p60.
 
 ![A real frame, the frame Midframe generated, and the next real frame](docs/images/frame-generation.png)
 
@@ -38,10 +38,12 @@ release.
 - **Frame generation, only when it helps.** Midframe watches the 60 Hz signal from the card and learns the game's
   rhythm: a 30 fps game shows each frame twice. For those games it creates the missing in-between frame with
   `VTLowLatencyFrameInterpolation`. When the game already runs near 60 fps it stands by and adds no delay. The rate
-  must hold for a second before generation starts (half a second before it stops), so menus don't toggle it.
+  must hold for a second before generation starts (half a second before it stops), so menus don't toggle it. Once
+  running, it keeps the 30 fps rhythm through calm and still scenes, so it doesn't stop and start again.
 - **As little delay as possible.** Each real frame is held back only as long as needed to place the generated frame
   evenly before it. That is half a game frame, plus how long generation is currently taking, plus the display's own
-  lead time. The delay adapts all the time instead of being fixed.
+  lead time. The delay rises at once when generation gets slower and falls back very slowly, because every change
+  shows as a tiny hitch.
 - **Even pacing.** Frames are drawn from a display link on a dedicated high-priority thread. Each one is handed to
   Metal with the exact refresh it belongs on, about 10 ms ahead of time.
 - **Sharp picture.** Real frames keep the capture resolution. Generated frames (at most 1920×1080, Apple's limit) and
@@ -82,6 +84,8 @@ That is why generated frames are made at 1080p and upscaled, while real frames s
 - **For native 1440p: a card that captures 1440p60 over USB without a driver** (UVC), e.g. Elgato 4K S. Real frames
   are then shown at full 1440p.
 - **Avoid USB 2.0 sticks (MS2109 chip).** They send compressed MJPEG video, which is blurrier and slower.
+- Many USB 3.0 cards offer both raw and MJPEG 1080p60, and macOS lists the MJPEG one as ordinary `420v` video. Midframe
+  checks what the card really sends and prefers raw. The stats show `yuvs` or `2vuy` for raw, `dmb1` for MJPEG.
 
 PS5 settings:
 - Video output: 1080p, or 1440p with a 1440p card.

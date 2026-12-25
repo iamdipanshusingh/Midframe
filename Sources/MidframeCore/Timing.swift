@@ -71,6 +71,13 @@ public struct FrameGenPolicy: Sendable {
         return isActive
     }
 
+    /// While generating, a 30 fps game's next frame is due every second frame of the 60 Hz signal, so it is taken as
+    /// new even when nothing visibly moved. Otherwise calm scenes would lose frames, and still ones would switch
+    /// generation off and back on. For a picture that really is still, this only repeats it.
+    public func isFrameDue(sinceLastNew: Double) -> Bool {
+        isActive && sinceLastNew > 0.025 // between one (16.7 ms) and two (33.3 ms) signal frames
+    }
+
     public mutating func reset() {
         isActive = false
         changingSince = nil
@@ -91,6 +98,9 @@ public struct PresentationPlan: Sendable, Equatable {
 /// a game-frame interval (16.7 ms at 30 fps) plus the time generation takes. A constant delay keeps the output evenly
 /// paced even when generation time jitters. The delay rises at once when frames would be late and falls back slowly.
 public struct LatencyBudget: Sendable {
+    /// The longest game-frame interval planned for (30 fps). Fixed, so a wobbling game rate never moves the delay.
+    public static let gameInterval = 1.0 / 30
+
     public private(set) var delay: Double
     /// Room for the buffer copy, queue hops and the GPU draw.
     public var margin: Double
@@ -103,12 +113,12 @@ public struct LatencyBudget: Sendable {
         self.lowerStep = lowerStep
     }
 
-    public static func required(uniqueInterval: Double, processingP95: Double, margin: Double) -> Double {
-        uniqueInterval / 2 + processingP95 + margin
+    public static func required(uniqueInterval: Double, processing: Double, margin: Double) -> Double {
+        uniqueInterval / 2 + processing + margin
     }
 
-    public mutating func update(uniqueInterval: Double, processingP95: Double) {
-        let needed = Self.required(uniqueInterval: uniqueInterval, processingP95: processingP95, margin: margin)
+    public mutating func update(uniqueInterval: Double, processing: Double) {
+        let needed = Self.required(uniqueInterval: uniqueInterval, processing: processing, margin: margin)
         if needed > delay {
             delay = needed
         } else {
@@ -117,9 +127,10 @@ public struct LatencyBudget: Sendable {
     }
 
     /// The real frame goes `delay` after it arrived; the generated frame goes halfway between the previous real frame
-    /// and this one, so the output is evenly spaced.
+    /// and this one, so the output is evenly spaced. After a longer gap it goes where it would at 30 fps, since the
+    /// delay leaves no time to show it earlier.
     public func plan(arrival: Double, previousArrival: Double) -> PresentationPlan {
-        let interval = max(0, arrival - previousArrival)
+        let interval = min(max(0, arrival - previousArrival), Self.gameInterval)
         return PresentationPlan(generatedTarget: arrival + delay - interval / 2, realTarget: arrival + delay)
     }
 }
