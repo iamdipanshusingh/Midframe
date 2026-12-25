@@ -1,5 +1,5 @@
 #!/bin/bash
-# Packages Midframe for download: build/release/Midframe-<version>.zip and its .sha256.
+# Packages Midframe for download: build/release/Midframe-<version>.dmg and .zip, each with a .sha256.
 #
 #   scripts/release.sh
 #       Ad-hoc signed. People who download it allow it once in System Settings → Privacy & Security.
@@ -45,6 +45,21 @@ if [ -n "${MIDFRAME_NOTARY_PROFILE:-}" ]; then
   ditto -c -k --norsrc --noextattr --noacl --keepParent "$APP" "$ZIP" # re-zip so the download carries the stapled ticket
 fi
 
-(cd "$MIDFRAME_BUILD_DIR" && shasum -a 256 "$(basename "$ZIP")" > "$(basename "$ZIP").sha256")
-echo "Release ready: $ZIP"
-cat "$ZIP.sha256"
+# A disk image with an Applications shortcut, for the usual drag-to-install window. Made from the final (stapled) app.
+DMG="$MIDFRAME_BUILD_DIR/Midframe-$VERSION.dmg"
+STAGE="$MIDFRAME_BUILD_DIR/dmg"
+rm -rf "$STAGE" "$DMG"
+mkdir -p "$STAGE"
+ditto --norsrc --noextattr --noacl "$APP" "$STAGE/Midframe.app"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -quiet -volname "Midframe" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
+rm -rf "$STAGE"
+if [ -n "${MIDFRAME_SIGN_IDENTITY:-}" ]; then
+  codesign --force --timestamp --sign "$MIDFRAME_SIGN_IDENTITY" "$DMG"
+fi
+
+(cd "$MIDFRAME_BUILD_DIR" && for file in "$(basename "$DMG")" "$(basename "$ZIP")"; do
+  shasum -a 256 "$file" > "$file.sha256"
+done)
+echo "Release ready: $DMG and $ZIP"
+cat "$DMG.sha256" "$ZIP.sha256"

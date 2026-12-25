@@ -17,17 +17,19 @@ halfway, and the frame counter is a blend of 87 and 88: the in-between picture i
 
 You need an Apple silicon Mac with macOS 26 or later, and a USB capture card (see [Capture cards](#capture-cards)).
 
-1. Download `Midframe-<version>.zip` from the
-   [latest release](https://github.com/iamdipanshusingh/Midframe/releases/latest) and open it.
-2. Drag **Midframe** into **Applications**.
-3. Open it. Midframe isn't notarized by Apple yet, so the first time macOS says it couldn't verify the app. Click
-   **Done**, open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** next to Midframe and
-   confirm. You only do this once.
+1. Download `Midframe-<version>.dmg` from the
+   [latest release](https://github.com/iamdipanshusingh/Midframe/releases/latest) and open it. There's also a `.zip`
+   with the same app if you prefer.
+2. Drag **Midframe** onto the **Applications** shortcut.
+3. Open it from Applications. Midframe isn't notarized by Apple yet, so the first time macOS says it couldn't verify
+   the app. Click **Done**, open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** next to
+   Midframe and confirm. You only do this once.
 4. Allow camera and microphone access when asked. That is how macOS treats capture cards.
 5. Pick your card in the top bar and press **Start** (⌘↩). Double-click for full screen.
 
 Prefer Terminal? After step 2, run `xattr -dr com.apple.quarantine /Applications/Midframe.app` and open it normally.
-To check the download, compare `shasum -a 256 Midframe-<version>.zip` with the `.sha256` file in the release.
+To check the download, compare `shasum -a 256 Midframe-<version>.dmg` (or `.zip`) with its `.sha256` file in the
+release.
 
 ## What it does
 
@@ -113,11 +115,12 @@ This builds `build/Midframe.app` and copies it to `/Applications` (or `~/Applica
 scripts/release.sh
 ```
 
-This builds `build/release/Midframe-<version>.zip` and its `.sha256` (the version comes from `Resources/Info.plist`).
+This builds `build/release/Midframe-<version>.dmg` (with an Applications shortcut) and `.zip`, each with a `.sha256`
+(the version comes from `Resources/Info.plist`).
 It is ad-hoc signed, so people allow it once in Privacy & Security. With an Apple Developer account, set
 `MIDFRAME_SIGN_IDENTITY` to your Developer ID Application certificate and `MIDFRAME_NOTARY_PROFILE` to a
 `notarytool` keychain profile. The script then signs with the hardened runtime and the camera and microphone
-entitlements, notarizes, staples and re-zips, so the app opens without warnings.
+entitlements, notarizes and staples before packaging (and signs the DMG), so the app opens without warnings.
 
 ### Self-test
 
