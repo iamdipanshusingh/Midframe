@@ -8,6 +8,27 @@ upscaled with MetalFX.
 > Status: early. Tested on an M4 Mac with the built-in test pattern, and with a PS5 through a Kreo Lynx (MS2130)
 > card: 1080p60 uncompressed capture, and a steady 30 → 60 fps in a 30 fps game.
 
+![A real frame, the frame Midframe generated, and the next real frame](docs/images/frame-generation.png)
+
+*Real output from Midframe's pipeline on the built-in test pattern. In the generated frame the ball and the bar sit
+halfway, and the frame counter is a blend of 87 and 88: the in-between picture is interpolated, not copied.*
+
+## Download and install
+
+You need an Apple silicon Mac with macOS 26 or later, and a USB capture card (see [Capture cards](#capture-cards)).
+
+1. Download `Midframe-<version>.zip` from the
+   [latest release](https://github.com/iamdipanshusingh/Midframe/releases/latest) and open it.
+2. Drag **Midframe** into **Applications**.
+3. Open it. Midframe isn't notarized by Apple yet, so the first time macOS says it couldn't verify the app. Click
+   **Done**, open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** next to Midframe and
+   confirm. You only do this once.
+4. Allow camera and microphone access when asked. That is how macOS treats capture cards.
+5. Pick your card in the top bar and press **Start** (⌘↩). Double-click for full screen.
+
+Prefer Terminal? After step 2, run `xattr -dr com.apple.quarantine /Applications/Midframe.app` and open it normally.
+To check the download, compare `shasum -a 256 Midframe-<version>.zip` with the `.sha256` file in the release.
+
 ## What it does
 
 - **Frame generation, only when it helps.** Midframe watches the 60 Hz signal from the card and learns the game's
@@ -63,17 +84,7 @@ PS5 settings:
 - HDR: off.
 - If the picture is black: Settings → System → HDMI → Enable HDCP, off.
 
-## Build and run
-
-Needs macOS 26 or later, an Apple silicon Mac and Xcode 26 (Swift 6).
-
-```bash
-scripts/build-app.sh --install
-```
-
-This builds `build/Midframe.app` and copies it to `/Applications` (or `~/Applications`). Open it, pick your card in
-the top bar and press Start. The first start asks for camera and microphone access; that is how macOS treats capture
-cards.
+## Controls
 
 | Shortcut | Action                      |
 |----------|-----------------------------|
@@ -85,6 +96,28 @@ cards.
 | ⌃⌘F      | Full screen (or double-click) |
 
 There is also a built-in **Test pattern** source for trying it without a card.
+
+## Build from source
+
+Needs macOS 26 or later, an Apple silicon Mac and Xcode 26 (Swift 6).
+
+```bash
+scripts/build-app.sh --install
+```
+
+This builds `build/Midframe.app` and copies it to `/Applications` (or `~/Applications`).
+
+### Making a release
+
+```bash
+scripts/release.sh
+```
+
+This builds `build/release/Midframe-<version>.zip` and its `.sha256` (the version comes from `Resources/Info.plist`).
+It is ad-hoc signed, so people allow it once in Privacy & Security. With an Apple Developer account, set
+`MIDFRAME_SIGN_IDENTITY` to your Developer ID Application certificate and `MIDFRAME_NOTARY_PROFILE` to a
+`notarytool` keychain profile. The script then signs with the hardened runtime and the camera and microphone
+entitlements, notarizes, staples and re-zips, so the app opens without warnings.
 
 ### Self-test
 
@@ -148,3 +181,7 @@ budget, the frame-generation policy, sizing and capture-format choice.
 Inspired by [Smooth60](https://github.com/tanmayghorai/Smooth60) by Tanmay Subrata Ghorai, itself inspired by
 [Veyra](https://github.com/Likely7/Veyra-NRVideo). Midframe is written from scratch with its own design and shares no
 code with either.
+
+## License
+
+[MIT](LICENSE)

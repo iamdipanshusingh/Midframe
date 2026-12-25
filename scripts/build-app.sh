@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Midframe.app into build/ (release, Apple silicon, ad-hoc signed).
+# Builds Midframe.app into build/ (release, Apple silicon, ad-hoc signed). MIDFRAME_BUILD_DIR picks another folder.
 #   scripts/build-app.sh            build only
 #   scripts/build-app.sh --install  also copy it to /Applications (or ~/Applications)
 set -euo pipefail
@@ -13,11 +13,12 @@ fi
 swift build -c release --arch arm64
 BIN="$(swift build -c release --arch arm64 --show-bin-path)/Midframe"
 
-APP="build/Midframe.app"
+APP="${MIDFRAME_BUILD_DIR:-build}/Midframe.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Midframe"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp LICENSE "$APP/Contents/Resources/LICENSE"
 codesign --force --sign - "$APP"
 echo "Built $APP"
 
