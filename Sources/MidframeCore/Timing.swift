@@ -39,24 +39,42 @@ public struct RateEstimator: Sendable {
 public struct FrameGenPolicy: Sendable {
     public var enterRange: ClosedRange<Double>
     public var stayRange: ClosedRange<Double>
+    /// How long the game rate must point the other way before generation starts or stops. Menus and loading screens
+    /// jump between still and 60 fps; without this they toggle it, and every toggle shifts the delay (a hitch).
+    public var enterDelay: Double
+    public var leaveDelay: Double
     public private(set) var isActive = false
+    private var changingSince: Double?
 
-    public init(enterRange: ClosedRange<Double> = 22...40, stayRange: ClosedRange<Double> = 19...46) {
+    public init(enterRange: ClosedRange<Double> = 22...40, stayRange: ClosedRange<Double> = 19...46,
+                enterDelay: Double = 1, leaveDelay: Double = 0.5) {
         self.enterRange = enterRange
         self.stayRange = stayRange
+        self.enterDelay = enterDelay
+        self.leaveDelay = leaveDelay
     }
 
+    /// `gameFPS` nil (no steady rate, e.g. a still screen) counts as out of range.
     @discardableResult
-    public mutating func update(gameFPS: Double?) -> Bool {
-        guard let fps = gameFPS else {
-            isActive = false
-            return false
+    public mutating func update(gameFPS: Double?, time: Double) -> Bool {
+        let wanted = gameFPS.map { isActive ? stayRange.contains($0) : enterRange.contains($0) } ?? false
+        guard wanted != isActive else {
+            changingSince = nil
+            return isActive
         }
-        isActive = isActive ? stayRange.contains(fps) : enterRange.contains(fps)
+        let since = changingSince ?? time
+        changingSince = since
+        if time - since >= (isActive ? leaveDelay : enterDelay) {
+            isActive = wanted
+            changingSince = nil
+        }
         return isActive
     }
 
-    public mutating func reset() { isActive = false }
+    public mutating func reset() {
+        isActive = false
+        changingSince = nil
+    }
 }
 
 /// When to show a real frame and the generated frame before it.

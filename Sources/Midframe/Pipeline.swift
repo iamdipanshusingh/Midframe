@@ -166,7 +166,8 @@ final class Pipeline: @unchecked Sendable { // state is confined to `queue`
 
         // 2. Generate, or pass straight through?
         let canGenerate = frameGenerationEnabled && generator.isReady
-        let active = canGenerate && policy.update(gameFPS: gameRate.fps)
+        let wanted = policy.update(gameFPS: gameRate.fps, time: arrival) // keeps counting while the model loads
+        let active = canGenerate && wanted
         let prepared = canGenerate ? generator.prepare(buffer) : nil
 
         if active, let prepared {

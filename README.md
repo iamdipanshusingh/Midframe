@@ -5,13 +5,15 @@ Low-latency frame generation for console gameplay on a Mac. Midframe shows your 
 shown at the card's full resolution, so a 1440p card gives **native 1440p**. Generated frames are made at 1080p and
 upscaled with MetalFX.
 
-> Status: early. Tested on an M4 Mac with the built-in test pattern; not yet with a real capture card.
+> Status: early. Tested on an M4 Mac with the built-in test pattern, and with a PS5 through a Kreo Lynx (MS2130)
+> card: 1080p60 uncompressed capture, and a steady 30 → 60 fps in a 30 fps game.
 
 ## What it does
 
 - **Frame generation, only when it helps.** Midframe watches the 60 Hz signal from the card and learns the game's
   rhythm: a 30 fps game shows each frame twice. For those games it creates the missing in-between frame with
-  `VTLowLatencyFrameInterpolation`. When the game already runs near 60 fps it stands by and adds no delay.
+  `VTLowLatencyFrameInterpolation`. When the game already runs near 60 fps it stands by and adds no delay. The rate
+  must hold for a second before generation starts (half a second before it stops), so menus don't toggle it.
 - **As little delay as possible.** Each real frame is held back only as long as needed to place the generated frame
   evenly before it. That is half a game frame, plus how long generation is currently taking, plus the display's own
   lead time. The delay adapts all the time instead of being fixed.
@@ -136,7 +138,8 @@ budget, the frame-generation policy, sizing and capture-format choice.
   Midframe's own work is not the cause: the frame trace shows every frame finished about 10 ms before its refresh. The
   late frames come in short bursts and are more frequent while generation is running and in bigger windows (5–16% of
   frames). If all frames are late together, pacing stays even and only latency grows; if just some are, it shows as
-  11/22 ms steps. Full screen, where macOS can skip the compositor, has not been measured yet.
+  11/22 ms steps. Full screen is affected too: with a PS5 at 30 fps, about 72% of frames were evenly spaced
+  (present delay 0.8 ± 1.9 ms). Hiding the overlays didn't change that.
 - No HDR (8-bit video only).
 - As with any interpolation, generated frames can show artefacts around fast edges and HUD elements.
 

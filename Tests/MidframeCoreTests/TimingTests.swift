@@ -11,14 +11,37 @@ import Testing
 
 @Test func policyRunsNearThirtyWithHysteresis() {
     var policy = FrameGenPolicy()
-    func step(_ fps: Double?) -> Bool { policy.update(gameFPS: fps) }
-    #expect(!step(nil))
-    #expect(!step(60))
-    #expect(step(30))
-    #expect(step(44)) // inside the stay range, so it doesn't flap off
-    #expect(!step(50))
-    #expect(!step(44)) // and doesn't come back until it is near 30 again
-    #expect(step(38))
+    var time = 0.0
+    // Feeds one rate for a while, at 30 updates a second, and returns whether generation is on at the end.
+    func hold(_ fps: Double?, for seconds: Double) -> Bool {
+        var active = policy.isActive
+        let end = time + seconds
+        while time < end {
+            active = policy.update(gameFPS: fps, time: time)
+            time += 1.0 / 30
+        }
+        return active
+    }
+    #expect(!hold(nil, for: 1))
+    #expect(!hold(60, for: 2))
+    #expect(!hold(30, for: 0.5)) // needs a steady second first
+    #expect(hold(30, for: 1))
+    #expect(hold(44, for: 2)) // inside the stay range, so it doesn't flap off
+    #expect(hold(60, for: 0.3)) // a short burst doesn't turn it off
+    #expect(!hold(60, for: 1))
+    #expect(!hold(44, for: 2)) // and doesn't come back until it is near 30 again
+    #expect(hold(38, for: 1.1))
+}
+
+@Test func menuWhoseRateJumpsAroundNeverTurnsGenerationOn() {
+    var policy = FrameGenPolicy()
+    var time = 0.0
+    for step in 0..<300 {
+        let fps: Double? = [30, 55, nil, 25, 60, 33][step / 8 % 6] // a new rate every ~0.27 s
+        let active = policy.update(gameFPS: fps, time: time)
+        #expect(!active)
+        time += 1.0 / 30
+    }
 }
 
 @Test func latencyBudgetMatchesHalfIntervalPlusProcessing() {
