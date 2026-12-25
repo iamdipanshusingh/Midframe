@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" width="128" alt="Midframe icon: a glowing frame between two pale ones">
+
 # Midframe
 
 Low-latency frame generation for console gameplay on a Mac. Midframe shows your capture card full screen and turns
@@ -163,6 +165,7 @@ budget, the frame-generation policy, sizing and capture-format choice.
 | `Pipeline` | Classifies each frame as new or repeated, plans when real and generated frames are shown, drives generation |
 | `FrameGenerator` | `VTFrameProcessor` session and buffer pools; scales to the processing size |
 | `FrameQueue` / `VideoView` | Hand-off to the display thread; display link and timed Metal presents |
+| `Resources/AppIcon.icon` | The app icon as an Icon Composer file; `scripts/build-app.sh` compiles it |
 | `Renderer` | YCbCr→RGB (BT.709/601, video/full range), MetalFX upscale, aspect fit |
 | `SelfTest` / `TestPatternSource` | Synthetic 30-in-60 source and the automated end-to-end check |
 

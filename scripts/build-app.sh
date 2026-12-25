@@ -19,6 +19,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Midframe"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp LICENSE "$APP/Contents/Resources/LICENSE"
+
+# The icon: Assets.car (light, dark and tinted looks) and AppIcon.icns, from the Icon Composer file.
+ICON_LOG="$(xcrun actool Resources/AppIcon.icon --compile "$APP/Contents/Resources" --app-icon AppIcon \
+  --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist /dev/null \
+  --output-format human-readable-text --errors --warnings 2>&1)" || { echo "$ICON_LOG" >&2; exit 1; }
+[ -f "$APP/Contents/Resources/Assets.car" ] || { echo "The icon wasn't built:" >&2; echo "$ICON_LOG" >&2; exit 1; }
+
 codesign --force --sign - "$APP"
 echo "Built $APP"
 
