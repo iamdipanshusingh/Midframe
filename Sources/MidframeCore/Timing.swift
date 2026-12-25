@@ -100,6 +100,8 @@ public struct PresentationPlan: Sendable, Equatable {
 public struct LatencyBudget: Sendable {
     /// The longest game-frame interval planned for (30 fps). Fixed, so a wobbling game rate never moves the delay.
     public static let gameInterval = 1.0 / 30
+    /// A one-off stall must not turn into a long delay, which then takes seconds to come down.
+    public static let longestDelay = 0.1
 
     public private(set) var delay: Double
     /// Room for the buffer copy, queue hops and the GPU draw.
@@ -118,7 +120,8 @@ public struct LatencyBudget: Sendable {
     }
 
     public mutating func update(uniqueInterval: Double, processing: Double) {
-        let needed = Self.required(uniqueInterval: uniqueInterval, processing: processing, margin: margin)
+        let needed = min(Self.longestDelay,
+                         Self.required(uniqueInterval: uniqueInterval, processing: processing, margin: margin))
         if needed > delay {
             delay = needed
         } else {

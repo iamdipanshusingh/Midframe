@@ -44,8 +44,9 @@ final class FrameQueue: @unchecked Sendable {
         }
         let index = items.firstIndex { $0.target > frame.target } ?? items.endIndex
         items.insert(frame, at: index)
-        // Never let a backlog build up: that would only add delay.
-        while items.count > 6 {
+        // Never let a backlog build up while nothing is shown. Twice what the longest delay needs, so a frame is never
+        // dropped before its time.
+        while items.count > Int(LatencyBudget.longestDelay * 60) * 2 {
             items.removeFirst()
             skipped += 1
         }
@@ -61,7 +62,8 @@ final class FrameQueue: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         // A frame is picked up as soon as its time is within half a refresh of `displayTime`, which is this far away.
-        leads.append(max(0, displayTime - now) + refresh / 2)
+        // When a monitor is switched on or off, macOS briefly reports refreshes far ahead; those don't count.
+        leads.append(min(max(0, displayTime - now), refresh * 3) + refresh / 2)
         var due: ScheduledFrame?
         while let first = items.first, showTime(for: first, refresh: refresh) <= displayTime + refresh / 2 {
             if due != nil { skipped += 1 }

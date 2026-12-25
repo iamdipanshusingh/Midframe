@@ -119,6 +119,12 @@ private struct CadenceRun {
     #expect(abs(budget.delay - (high - budget.lowerStep)) < 1e-9)
 }
 
+@Test func latencyBudgetIgnoresAHugeStall() {
+    var budget = LatencyBudget()
+    budget.update(uniqueInterval: 1.0 / 30, processing: 2)
+    #expect(budget.delay == LatencyBudget.longestDelay)
+}
+
 @Test func planSpacesFramesEvenly() {
     let budget = LatencyBudget(initialDelay: 0.025)
     let previous = budget.plan(arrival: 1.0, previousArrival: 1.0 - 1.0 / 30)
