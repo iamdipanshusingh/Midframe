@@ -205,7 +205,8 @@ final class Pipeline: @unchecked Sendable { // state is confined to `queue`
                                 self.generationTimes.append(elapsed)
                             }
                             self.frameQueue.push(ScheduledFrame(buffer: generated, target: plan.generatedTarget,
-                                                                arrival: arrival, kind: .generated))
+                                                                arrival: arrival, kind: .generated,
+                                                                between: (previous.buffer, prepared)))
                         case .failure(let error):
                             self.stats.recordGenerationFailure(error.localizedDescription)
                         }

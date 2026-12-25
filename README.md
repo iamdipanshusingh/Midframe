@@ -48,6 +48,8 @@ release.
   Metal with the exact refresh it belongs on, about 10 ms ahead of time.
 - **Sharp picture.** Real frames keep the capture resolution. Generated frames (at most 1920×1080, Apple's limit) and
   smaller sources are upscaled to your screen with MetalFX's spatial upscaler.
+- **Clean subtitles and HUD.** Interpolation drags still text along with the moving scene behind it, which looks like
+  double subtitles. Midframe finds still text and restores it in every generated frame.
 - **Two quality levels.** *Sharp* generates at 1080p. *Fast* generates at 720p for about 10 ms less delay.
 - **Sound** from the card plays straight away.
 - **Live stats** (⌘I): input/game/output fps, generation time, added delay, arrival-to-screen latency, pacing jitter,
@@ -186,7 +188,8 @@ budget, the frame-generation policy, sizing and capture-format choice.
   frames). If all frames are late together, pacing stays even and only latency grows; if just some are, it shows as
   11/22 ms steps. Full screen can be affected too, though in the PS5 session above it was about 1% of frames.
 - No HDR (8-bit video only).
-- As with any interpolation, generated frames can show artefacts around fast edges and HUD elements.
+- As with any interpolation, generated frames can show artefacts around fast edges. The scene right behind subtitles
+  and HUD is slightly blended in them, which is what keeps the text clean.
 
 ## Credits
 

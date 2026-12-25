@@ -19,6 +19,8 @@ struct ScheduledFrame {
     /// Host time the source frame reached Midframe, for latency stats.
     let arrival: Double
     let kind: Kind
+    /// For a generated frame, the real frames it sits between (same size), so still text can be kept clean.
+    var between: (before: CVPixelBuffer, after: CVPixelBuffer)?
 }
 
 /// The hand-off between the processing queue (which schedules frames) and the display thread (which shows them).

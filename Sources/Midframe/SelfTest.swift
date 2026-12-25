@@ -82,7 +82,7 @@ enum SelfTest {
             let now = CACurrentMediaTime()
             if let frame = frameQueue.takeDue(displayTime: now, refresh: 1 / displayHz, now: now) {
                 if let recorder, now >= recordStart, now < recordStart + recordSeconds,
-                   let image = recorder.image(of: frame.buffer, size: PixelSize(width: 800, height: 450)) {
+                   let image = recorder.image(of: frame, size: PixelSize(width: 800, height: 450)) {
                     encodeQueue.async {
                         guard let jpeg = jpegData(image) else { return }
                         lock.lock()
@@ -139,7 +139,7 @@ enum SelfTest {
             renderer.upscalingEnabled = true
             for (frame, name) in zip(sampleFrames, ["1-real", "2-generated", "3-real"]) {
                 let url = outDir.appendingPathComponent("\(name).png")
-                if let image = renderer.image(of: frame.buffer, size: PixelSize(width: 2560, height: 1440)),
+                if let image = renderer.image(of: frame, size: PixelSize(width: 2560, height: 1440)),
                    writePNG(image, to: url) {
                     images.append(url.path)
                 }
@@ -303,7 +303,7 @@ enum SelfTest {
 
 extension Renderer {
     /// Renders one frame off screen through the same path as the display, for checking output.
-    func image(of frame: CVPixelBuffer, size: PixelSize) -> CGImage? {
+    func image(of frame: ScheduledFrame, size: PixelSize) -> CGImage? {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.pixelFormat, width: size.width,
                                                                   height: size.height, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead]
@@ -311,7 +311,8 @@ extension Renderer {
         guard let texture = device.makeTexture(descriptor: descriptor),
               let commandBuffer = commandQueue.makeCommandBuffer() else { return nil }
         var keepAlive: [AnyObject] = []
-        encode(frame: frame, into: texture, commandBuffer: commandBuffer, keepAlive: &keepAlive)
+        encode(frame: frame.buffer, between: frame.between, into: texture, commandBuffer: commandBuffer,
+               keepAlive: &keepAlive)
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
         let rowBytes = size.width * 4

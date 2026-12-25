@@ -116,8 +116,8 @@ final class DisplayDriver: NSObject {
         trace?.log("draw", showTime, now, CACurrentMediaTime(), link.timestamp, frame.target, frame.arrival,
                    frame.kind == .generated ? 1 : frame.kind == .real ? 0 : 2)
         var keepAlive: [AnyObject] = []
-        let info = renderer.encode(frame: frame.buffer, into: drawable.texture, commandBuffer: commandBuffer,
-                                   keepAlive: &keepAlive)
+        let info = renderer.encode(frame: frame.buffer, between: frame.between, into: drawable.texture,
+                                   commandBuffer: commandBuffer, keepAlive: &keepAlive)
         let stats = self.stats
         let intended = showTime
         drawable.addPresentedHandler { presented in

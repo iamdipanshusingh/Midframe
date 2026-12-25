@@ -14,6 +14,9 @@ final class Renderer: @unchecked Sendable {
     private let textureCache: CVMetalTextureCache
     private let yuvPipeline: MTLRenderPipelineState
     private let rgbPipeline: MTLRenderPipelineState
+    private let generatedPipeline: MTLRenderPipelineState
+    private let stillTilesPipeline: MTLComputePipelineState
+    private let spreadTilesPipeline: MTLComputePipelineState
     private var scalers: [String: MTLFXSpatialScaler] = [:]
     private var textures: [String: MTLTexture] = [:]
 
@@ -59,14 +62,30 @@ final class Renderer: @unchecked Sendable {
         }
         yuvPipeline = try pipeline("yuv_fragment")
         rgbPipeline = try pipeline("rgb_fragment")
+        generatedPipeline = try pipeline("generated_fragment")
+        func compute(_ name: String) throws -> MTLComputePipelineState {
+            guard let function = library.makeFunction(name: name) else { throw RenderError(message: "No shader \(name)") }
+            return try device.makeComputePipelineState(function: function)
+        }
+        stillTilesPipeline = try compute("still_tiles")
+        spreadTilesPipeline = try compute("spread_tiles")
     }
 
-    /// Encodes drawing `frame` into `target`, aspect-fitted with black bars. Objects that must live until the GPU is
-    /// done are appended to `keepAlive`.
+    /// Encodes drawing `frame` into `target`, aspect-fitted with black bars. For a generated frame, `between` is the
+    /// real frames around it, used to keep subtitles and HUD clean. Objects that must live until the GPU is done are
+    /// appended to `keepAlive`.
     @discardableResult
-    func encode(frame: CVPixelBuffer, into target: MTLTexture, commandBuffer: MTLCommandBuffer,
-                keepAlive: inout [AnyObject]) -> DrawInfo? {
+    func encode(frame: CVPixelBuffer, between: (before: CVPixelBuffer, after: CVPixelBuffer)? = nil,
+                into target: MTLTexture, commandBuffer: MTLCommandBuffer, keepAlive: inout [AnyObject]) -> DrawInfo? {
         guard let planes = yuvTextures(frame, keepAlive: &keepAlive) else { return nil }
+        var yuvPipeline = self.yuvPipeline
+        var inputs = [planes.luma, planes.chroma]
+        if let between, let before = yuvTextures(between.before, keepAlive: &keepAlive),
+           let after = yuvTextures(between.after, keepAlive: &keepAlive),
+           let tiles = stillTiles(before: before.luma, after: after.luma, commandBuffer: commandBuffer) {
+            yuvPipeline = generatedPipeline
+            inputs += [before.luma, before.chroma, after.luma, after.chroma, tiles]
+        }
         let source = PixelSize(width: CVPixelBufferGetWidth(frame), height: CVPixelBufferGetHeight(frame))
         let container = PixelSize(width: target.width, height: target.height)
         let fit = ProcessingSize.aspectFit(source: source, container: container)
@@ -81,8 +100,7 @@ final class Renderer: @unchecked Sendable {
            let upscaled = texture("upscaled", scaledSize, usage: [.shaderRead, scaler.outputTextureUsage]) {
             // 1. YCbCr → RGB at source size.
             draw(pipeline: yuvPipeline, into: rgb, rect: (0, 0, source), commandBuffer: commandBuffer, clear: false) {
-                $0.setFragmentTexture(planes.luma, index: 0)
-                $0.setFragmentTexture(planes.chroma, index: 1)
+                $0.setFragmentTextures(inputs, range: 0..<inputs.count)
                 $0.setFragmentBytes(&params, length: MemoryLayout<ColorParameters>.stride, index: 0)
             }
             // 2. MetalFX spatial upscale.
@@ -99,14 +117,31 @@ final class Renderer: @unchecked Sendable {
         }
 
         draw(pipeline: yuvPipeline, into: target, rect: (fit.x, fit.y, fit.size), commandBuffer: commandBuffer, clear: true) {
-            $0.setFragmentTexture(planes.luma, index: 0)
-            $0.setFragmentTexture(planes.chroma, index: 1)
+            $0.setFragmentTextures(inputs, range: 0..<inputs.count)
             $0.setFragmentBytes(&params, length: MemoryLayout<ColorParameters>.stride, index: 0)
         }
         return DrawInfo(source: source, output: fit.size, upscaled: false)
     }
 
     // MARK: - Pieces
+
+    /// A small map (one value per 16×16 tile) of where the picture holds still text or HUD over a moving scene.
+    private func stillTiles(before: MTLTexture, after: MTLTexture, commandBuffer: MTLCommandBuffer) -> MTLTexture? {
+        let size = PixelSize(width: (after.width + 15) / 16, height: (after.height + 15) / 16)
+        guard let found = texture("found", size, usage: [.shaderRead, .shaderWrite], format: .r8Unorm),
+              let spread = texture("spread", size, usage: [.shaderRead, .shaderWrite], format: .r8Unorm),
+              let encoder = commandBuffer.makeComputeCommandEncoder() else { return nil }
+        let grid = MTLSize(width: size.width, height: size.height, depth: 1)
+        let group = MTLSize(width: 8, height: 8, depth: 1)
+        encoder.setComputePipelineState(stillTilesPipeline)
+        encoder.setTextures([before, after, found], range: 0..<3)
+        encoder.dispatchThreads(grid, threadsPerThreadgroup: group)
+        encoder.setComputePipelineState(spreadTilesPipeline)
+        encoder.setTextures([found, spread], range: 0..<2)
+        encoder.dispatchThreads(grid, threadsPerThreadgroup: group)
+        encoder.endEncoding()
+        return spread
+    }
 
     private func draw(pipeline: MTLRenderPipelineState, into target: MTLTexture, rect: (x: Int, y: Int, size: PixelSize),
                       commandBuffer: MTLCommandBuffer, clear: Bool, bind: (MTLRenderCommandEncoder) -> Void) {
@@ -161,11 +196,12 @@ final class Renderer: @unchecked Sendable {
         return scaler
     }
 
-    private func texture(_ name: String, _ size: PixelSize, usage: MTLTextureUsage) -> MTLTexture? {
+    private func texture(_ name: String, _ size: PixelSize, usage: MTLTextureUsage,
+                         format: MTLPixelFormat = Renderer.pixelFormat) -> MTLTexture? {
         let key = "\(name) \(size) \(usage.rawValue)"
         if let cached = textures[key] { return cached }
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.pixelFormat, width: size.width,
-                                                         height: size.height, mipmapped: false)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: size.width, height: size.height,
+                                                         mipmapped: false)
         d.usage = usage
         d.storageMode = .private
         guard let texture = device.makeTexture(descriptor: d) else { return nil }
@@ -221,6 +257,59 @@ final class Renderer: @unchecked Sendable {
                                  texture2d<float> chroma [[texture(1)]],
                                  constant ColorParameters &p [[buffer(0)]]) {
         float3 ycbcr = float3(luma.sample(linearSampler, in.uv).r, chroma.sample(linearSampler, in.uv).rg);
+        return float4(saturate(p.matrix * (ycbcr - p.offset)), 1);
+    }
+
+    // Finds tiles with still, detailed content: pixels that didn't change between the two real frames, yet stand out
+    // from their neighbours in the same way in both, across and down. Text and HUD icons have plenty; a moving scene
+    // hardly any (a horizon in a sideways pan has them only down, so it doesn't count).
+    kernel void still_tiles(texture2d<float, access::read> before [[texture(0)]],
+                            texture2d<float, access::read> after [[texture(1)]],
+                            texture2d<float, access::write> found [[texture(2)]],
+                            uint2 tile [[thread_position_in_grid]]) {
+        const float still = 4.0 / 255, contrast = 0.2;
+        uint2 last = uint2(after.get_width(), after.get_height()) - 1;
+        int across = 0, down = 0;
+        for (uint i = 0; i < 64; i++) {
+            uint2 p = min(tile * 16 + uint2(i % 8, i / 8) * 2, last);
+            uint2 right = min(p + uint2(3, 0), last), below = min(p + uint2(0, 3), last);
+            float now = after.read(p).r, then = before.read(p).r;
+            if (abs(now - then) > still) continue;
+            float2 nowStep = now - float2(after.read(right).r, after.read(below).r);
+            float2 thenStep = then - float2(before.read(right).r, before.read(below).r);
+            bool2 standsOut = min(abs(nowStep), abs(thenStep)) > contrast && sign(nowStep) == sign(thenStep);
+            across += standsOut.x;
+            down += standsOut.y;
+        }
+        found.write(float4(across >= 3 && down >= 3), tile);
+    }
+
+    // Widens the found tiles by 3 (48 pixels), as far as a fast pan drags a copy of the text.
+    kernel void spread_tiles(texture2d<float, access::read> found [[texture(0)]],
+                             texture2d<float, access::write> spread [[texture(1)]],
+                             uint2 tile [[thread_position_in_grid]]) {
+        int2 last = int2(found.get_width(), found.get_height()) - 1;
+        float value = 0;
+        for (int y = -3; y <= 3; y++)
+            for (int x = -3; x <= 3; x++)
+                value = max(value, found.read(uint2(clamp(int2(tile) + int2(x, y), int2(0), last))).r);
+        spread.write(float4(value), tile);
+    }
+
+    // A generated frame. Interpolation drags still text along with the scene behind it, which shows as double
+    // subtitles. Around still text, each pixel is therefore kept between its values in the two real frames: the text
+    // itself comes out exact, and a dragged copy can't appear where neither real frame had it.
+    fragment float4 generated_fragment(QuadOut in [[stage_in]],
+                                       texture2d<float> luma [[texture(0)]], texture2d<float> chroma [[texture(1)]],
+                                       texture2d<float> lumaBefore [[texture(2)]], texture2d<float> chromaBefore [[texture(3)]],
+                                       texture2d<float> lumaAfter [[texture(4)]], texture2d<float> chromaAfter [[texture(5)]],
+                                       texture2d<float> tiles [[texture(6)]],
+                                       constant ColorParameters &p [[buffer(0)]]) {
+        float3 made = float3(luma.sample(linearSampler, in.uv).r, chroma.sample(linearSampler, in.uv).rg);
+        float3 before = float3(lumaBefore.sample(linearSampler, in.uv).r, chromaBefore.sample(linearSampler, in.uv).rg);
+        float3 after = float3(lumaAfter.sample(linearSampler, in.uv).r, chromaAfter.sample(linearSampler, in.uv).rg);
+        float3 kept = clamp(made, min(before, after), max(before, after));
+        float3 ycbcr = mix(made, kept, tiles.sample(linearSampler, in.uv).r);
         return float4(saturate(p.matrix * (ycbcr - p.offset)), 1);
     }
 
