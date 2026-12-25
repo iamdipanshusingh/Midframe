@@ -69,6 +69,9 @@ on screen. The capture card's own delay comes on top.
 "Evenly paced" means shown exactly 16.7 ms after the previous frame. The 99% figures are from a small 640×360
 window. In a full-size window, 84–95% of Sharp frames were evenly paced (see Known limitations).
 
+With a real game (PS5 at 30 fps through a Kreo Lynx, raw 1080p60, Sharp, full screen), six minutes of play ran at a
+steady 60 fps with no missed frames: 98.9% evenly paced, generation 12 / 13 ms, 48 ms from arrival to screen.
+
 For comparison, Smooth60's README says its frame generation adds "typically ~80–120 ms".
 
 Apple's limits as measured on this M4:
@@ -181,8 +184,7 @@ budget, the frame-generation policy, sizing and capture-format choice.
   Midframe's own work is not the cause: the frame trace shows every frame finished about 10 ms before its refresh. The
   late frames come in short bursts and are more frequent while generation is running and in bigger windows (5–16% of
   frames). If all frames are late together, pacing stays even and only latency grows; if just some are, it shows as
-  11/22 ms steps. Full screen is affected too: with a PS5 at 30 fps, about 72% of frames were evenly spaced
-  (present delay 0.8 ± 1.9 ms). Hiding the overlays didn't change that.
+  11/22 ms steps. Full screen can be affected too, though in the PS5 session above it was about 1% of frames.
 - No HDR (8-bit video only).
 - As with any interpolation, generated frames can show artefacts around fast edges and HUD elements.
 
